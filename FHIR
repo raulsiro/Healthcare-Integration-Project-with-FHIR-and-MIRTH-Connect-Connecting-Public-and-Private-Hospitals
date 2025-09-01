@@ -1,0 +1,88 @@
+// Importa clases necesarias de FHIR si plugin lo soporta (necesario con FHIR Connector y Java classes)
+var FHIRPatient = Packages.org.hl7.fhir.r4.model.Patient;
+var Identifier = Packages.org.hl7.fhir.r4.model.Identifier;
+var HumanName = Packages.org.hl7.fhir.r4.model.HumanName;
+var ContactPoint = Packages.org.hl7.fhir.r4.model.ContactPoint;
+var Address = Packages.org.hl7.fhir.r4.model.Address;
+
+// Inicializar el recurso FHIR Patient
+var patient = new FHIRPatient();
+
+// Identificador único (reutilizable por ConfigurationMap)
+var idSystem = globalMap.get('fhirIdSystem') || "urn:oid:2.16.840.1.113883.4.1";
+var patientId = $('PID-3.1');
+if (patientId) {
+    var identifier = new Identifier();
+    identifier.setSystem(idSystem);
+    identifier.setValue(patientId);
+    patient.addIdentifier(identifier);
+}
+
+// Nombre y apellidos
+var name = new HumanName();
+name.setFamily($('PID-5.1'));
+name.addGiven($('PID-5.2'));
+patient.addName(name);
+
+// Teléfono y email (valida formato si existe)
+if ($('PID-13.1')) {
+    var telecom = new ContactPoint();
+    telecom.setSystem(Packages.org.hl7.fhir.r4.model.ContactPoint.ContactPointSystem.PHONE);
+    telecom.setValue($('PID-13.1'));
+    telecom.setUse(Packages.org.hl7.fhir.r4.model.ContactPoint.ContactPointUse.HOME);
+    patient.addTelecom(telecom);
+}
+if ($('PID-13.4') && $('PID-13.4').contains('@')) {
+    var telecomEmail = new ContactPoint();
+    telecomEmail.setSystem(Packages.org.hl7.fhir.r4.model.ContactPoint.ContactPointSystem.EMAIL);
+    telecomEmail.setValue($('PID-13.4'));
+    telecomEmail.setUse(Packages.org.hl7.fhir.r4.model.ContactPoint.ContactPointUse.HOME);
+    patient.addTelecom(telecomEmail);
+}
+
+// Fecha de nacimiento, sexo (conversiones seguras)
+try {
+    patient.setBirthDate(DateUtil.getDate('yyyyMMdd', $('PID-7')));
+} catch (e) {
+    logger.warn('Error en fecha de nacimiento: ' + e);
+}
+switch ($('PID-8')) {
+    case 'M': patient.setGender(Packages.org.hl7.fhir.r4.model.Enumerations.AdministrativeGender.MALE); break;
+    case 'F': patient.setGender(Packages.org.hl7.fhir.r4.model.Enumerations.AdministrativeGender.FEMALE); break;
+    default: patient.setGender(Packages.org.hl7.fhir.r4.model.Enumerations.AdministrativeGender.UNKNOWN);
+}
+
+// Dirección (múltiple si es necesario)
+if ($('PID-11.1')) {
+    var address = new Address();
+    address.addLine($('PID-11.1'));
+    address.setCity($('PID-11.3'));
+    address.setState($('PID-11.4'));
+    address.setPostalCode($('PID-11.5'));
+    address.setUse(Packages.org.hl7.fhir.r4.model.Address.AddressUse.HOME);
+    patient.addAddress(address);
+}
+
+// Organizaciones gestoras y referencias cruzadas (avanzado)
+if ($('PV1-3.1')) {
+    var ref = new Packages.org.hl7.fhir.r4.model.Reference();
+    ref.setReference("Organization/" + $('PV1-3.1'));
+    patient.setManagingOrganization(ref);
+}
+
+// Validación FHIR (solo si plugin lo soporta)
+try {
+   var validated = globalMap.get('fhirValidator').validateResource(patient); // Depende del entorno FHIR
+   if (!validated) logger.warn('Resource FHIR inválido');
+} catch (e) {
+   logger.warn('Validación FHIR fallida: ' + e);
+}
+
+// Serialización a JSON
+var json = Packages.org.hl7.fhir.r4.formats.JsonParser().setPrettyPrint(true).encodeResourceToString(patient);
+
+// Logging para auditoría
+logger.info('Paciente FHIR serializado:\n' + json);
+
+// Resultado final
+msg = json;
